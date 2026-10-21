@@ -19,6 +19,7 @@ const I = {
   chev:'<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>',
   back:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>',
   swap:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4L3 8l4 4"/><path d="M3 8h13a4 4 0 0 1 4 4"/><path d="M17 20l4-4-4-4"/><path d="M21 16H8a4 4 0 0 1-4-4"/></svg>',
+  note:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></svg>',
   check:'<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4.5 10.5l3.5 3.5 7.5-8" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>'
 };
 const YT='https://www.youtube.com/results?search_query=', IMG='https://www.google.com/search?tbm=isch&q=';
@@ -54,6 +55,7 @@ const SPLIT_NAME = d => ({2:"Cuerpo completo · 2 días",3:"3 días",4:"Torso / 
 /* ================= Estado ================= */
 let P = store.get('ppl-profile', null);   // perfil
 let LAST = store.get('ppl-last', {});     // últimos kg/reps por ejercicio
+let EXSET = store.get('ppl-exset', {});   // por ejercicio: {note, inc}
 let HIST = store.get('ppl-hist', []);     // entrenamientos guardados
 let training = store.get('ppl-training', null);
 let view = store.get('ppl-view','home');
@@ -347,7 +349,8 @@ function renderPlan(m){
         <div class="chips">${e.m.map(x=>`<span class="chip">${esc(x)}</span>`).join('')}<button type="button" class="chip chip-btn" data-act="rir">RIR ${esc(wi.rir)} ⓘ</button></div>
         <p class="tip">${esc(e.tip)}</p>
         ${lt?`<p class="last">${esc(lt)}</p><p class="last"><b>${esc(suggest(e,wi).title)}</b></p>`:''}
-        <div class="links"><a href="${YT+encodeURIComponent(e.q)}" target="_blank" rel="noopener">${I.yt}Vídeo</a><a href="${IMG+encodeURIComponent(e.q.replace(' técnica',''))}" target="_blank" rel="noopener">${I.img}Imágenes</a></div>
+        ${noteLine(e)}
+        <div class="links"><button type="button" class="link-chip" data-note-id="${e.id}">${I.note}${(EXSET[e.id]||{}).note?'Editar nota':'Añadir nota'}</button><a href="${YT+encodeURIComponent(e.q)}" target="_blank" rel="noopener">${I.yt}Vídeo</a><a href="${IMG+encodeURIComponent(e.q.replace(' técnica',''))}" target="_blank" rel="noopener">${I.img}Imágenes</a></div>
       </div></li>`; }).join('')}</ol>
     <div class="${s.c}" style="--day:var(--${s.c})"><button type="button" class="btn-go" data-train="${s.id}">${I.play}Entrenar ${esc(s.name)}</button></div>
     <section class="card how">
@@ -560,8 +563,9 @@ function renderTrainList(){
     const lt=lastText(e.id), unit=e.t==='s'?'seg':'reps', sg=suggest(e,wi), prs=training.pr||[];
     return `<section class="tex" data-i="${i}">
     <div class="tex-h"><span class="num">${i+1}</span><div><b>${esc(e.n)}</b><small>${e.s} × ${e.r}${e.t==='s'?' s':''} · ${e.rest} · RIR ${esc(wi.rir)}</small></div>
-      <div class="tex-acts"><button type="button" class="icon-btn swap-btn" data-swap="${i}" aria-label="Cambiar ${esc(e.n)} por otro ejercicio">${I.swap}</button><a class="icon-btn" href="${YT+encodeURIComponent(e.q)}" target="_blank" rel="noopener" aria-label="Ver vídeo de ${esc(e.n)}">${I.yt}</a></div></div>
+      <div class="tex-acts"><button type="button" class="icon-btn note-btn ${(EXSET[e.id]||{}).note?'has':''}" data-note-id="${e.id}" aria-label="Notas y salto de peso de ${esc(e.n)}">${I.note}</button><button type="button" class="icon-btn swap-btn" data-swap="${i}" aria-label="Cambiar ${esc(e.n)} por otro ejercicio">${I.swap}</button><a class="icon-btn" href="${YT+encodeURIComponent(e.q)}" target="_blank" rel="noopener" aria-label="Ver vídeo de ${esc(e.n)}">${I.yt}</a></div></div>
     ${e.swappedFrom?`<p class="swapped">En lugar de ${esc(e.swappedFrom)}${e.swapKeep?' · resto del bloque':' · solo hoy'}</p>`:''}
+    ${noteLine(e)}
     <div class="sug ${sg.up?'up':''}"><span class="sug-i" aria-hidden="true">${sg.up?'↑':'→'}</span><div><b>${esc(sg.title)}</b><small>${esc(sg.why)}</small></div></div>
     ${lt?`<p class="last">${esc(lt)}</p>`:''}
     <div class="sets">
@@ -586,6 +590,7 @@ $('tList').addEventListener('input', e=>{
 });
 $('tList').addEventListener('click', e=>{
   const sb=e.target.closest('[data-swap]'); if(sb){ swapSheet(+sb.dataset.swap); return; }
+  const nb=e.target.closest('[data-note-id]'); if(nb){ noteSheet(nb.dataset.noteId); return; }
   const tick=e.target.closest('.tick'); if(!tick) return;
   unlockAudio();
   const row=tick.closest('.set'), i=+tick.closest('.tex').dataset.i, j=+row.dataset.j;
@@ -675,7 +680,7 @@ function swapSheet(i){
   const cur=training.sess.ex[i], opts=swapOptions(i), done=training.sets[i].filter(x=>x.done).length;
   swapPick=null;
   const lastLine=id=>{ const l=(LAST[id]||[]).filter(x=>x.kg||x.reps); return l.length?`Última vez: ${l.map(x=>`${x.kg||'–'}×${x.reps||'–'}`).slice(0,3).join(' · ')}`:'Sin registros todavía'; };
-  const eqTag=x=>{ const n=x.n.toLowerCase(); return /barra|landmine|peso muerto convencional/.test(n)?'Barra':/mancuerna|goblet/.test(n)?'Mancuernas':/polea|cruce|face pull|pallof|jalón/.test(n)?'Polea':/máquina|prensa|contractora|hack|curl femoral|extensión de cuádriceps|abducción|hiperextensiones/.test(n)?'Máquina':'Peso corporal'; };
+  const eqTag=equipType;
   openSheet(`<span class="lbl">Cambiar ejercicio</span><h3>${esc(cur.n)}</h3>
     <p class="tip">Alternativas de ${PAT_NAME[cur.p]||'este grupo'} que encajan con tu material${(P.inj||[]).length?' y tus molestias':''}.</p>
     ${opts.length?`<div class="swap-list" role="radiogroup" aria-label="Alternativas">${opts.map(x=>`<button type="button" class="swap-opt" role="radio" aria-checked="false" data-pick="${x.id}">
@@ -707,6 +712,38 @@ function doSwap(i, newId, keep){
   if(keep){ P.swaps=P.swaps||{}; P.swaps[`${training.sid}:${si}`]={id:newId, block:wi.block}; store.set('ppl-profile',P); }
   saveTraining(); renderTrainList(); updTrain();
   toast(`Ahora: ${nx.n}`);
+}
+
+
+/* ================= Notas y salto de peso por ejercicio ================= */
+function noteLine(e){
+  const st=EXSET[e.id]||{}, inc=num(st.inc);
+  if(!st.note && !inc) return '';
+  return `<button type="button" class="ex-note" data-note-id="${e.id}">${st.note?`<span>${esc(st.note)}</span>`:''}${inc?`<small>Salto de peso: ${kgStr(inc)} kg</small>`:''}</button>`;
+}
+function noteSheet(id){
+  const e=LIB.find(x=>x.id===id); if(!e) return;
+  const st=EXSET[id]||{}, def=defaultInc(e), cur=num(st.inc)||def;
+  const opts=[1,1.25,2,2.5,5,10];
+  const showInc = e.t!=='s';
+  openSheet(`<span class="lbl">Notas del ejercicio</span><h3>${esc(e.n)}</h3>
+    <label class="in-big"><span class="lbl">Nota</span><textarea id="ex-note" class="ta" rows="3" maxlength="300" placeholder="Ej.: asiento en el 4, agarre ancho, me molesta el hombro si bajo mucho…">${esc(st.note||'')}</textarea></label>
+    ${showInc?`<div class="lbl">Salto de peso</div>
+    <p class="tip">Lo mínimo que puedes subir en este ejercicio en tu gimnasio. La app lo usa para sugerirte el peso.</p>
+    <div class="oseg inc-seg">${opts.map(v=>`<button type="button" data-inc="${v}" aria-pressed="${v===cur}">${kgStr(v)}${v===def?'<small>por defecto</small>':''}</button>`).join('')}</div>`:''}
+    <div class="sheet-btns"><button type="button" class="btn primary" data-ok>Guardar</button>${st.note||st.inc?'<button type="button" class="btn danger" data-clear>Borrar nota y salto</button>':''}<button type="button" class="btn ghost" data-no>Cancelar</button></div>`,
+  sh=>{
+    let inc=cur;
+    sh.querySelectorAll('[data-inc]').forEach(b=>b.onclick=()=>{ inc=+b.dataset.inc; sh.querySelectorAll('[data-inc]').forEach(x=>x.setAttribute('aria-pressed',x===b)); });
+    const save=(obj)=>{ if(obj) EXSET[id]=obj; else delete EXSET[id]; store.set('ppl-exset',EXSET); closeSheet(); if(training && !$('train').hidden){ renderTrainList(); updTrain(); } else render(); };
+    sh.querySelector('[data-ok]').onclick=()=>{
+      const note=$('ex-note').value.trim(), o={};
+      if(note) o.note=note; if(showInc && inc!==def) o.inc=inc;
+      save(Object.keys(o).length?o:null); toast('Guardado');
+    };
+    const c=sh.querySelector('[data-clear]'); if(c) c.onclick=()=>{ save(null); toast('Nota borrada'); };
+    sh.querySelector('[data-no]').onclick=closeSheet;
+  });
 }
 
 /* ================= Hojas inferiores ================= */
@@ -772,7 +809,7 @@ function guideSlides(){
   const [lo,hi] = main.r.split('–').map(Number);
   const hiR = hi || lo, loR = lo;
   const kg = P.goal==='strength' ? 80 : 60;
-  const step = main.g==='Piernas'||main.g==='Glúteo' ? 5 : 2.5;
+  const step = incFor(main);
   const fmtKg = v => String(v).replace('.',',');
   return [
     {lbl:'Paso 1', title:'Tu rutina', body:`
@@ -792,7 +829,7 @@ function guideSlides(){
         <div class="up"><span class="lbl">Sesión 3</span><b>${fmtKg(kg)} kg</b><small>${[...Array(main.s)].map(()=>hiR).join(' · ')} ✓</small></div>
         <div class="up2"><span class="lbl">Sesión 4</span><b>${fmtKg(kg+step)} kg</b><small>${[...Array(main.s)].map(()=>loR).join(' · ')}</small></div>
       </div>
-      <p class="g-note">Cuando completas <b>todas las series en el tope del rango</b>, sube ${fmtKg(step)} kg y vuelve al mínimo de repeticiones. En ejercicios pequeños como ${esc(acc.n.toLowerCase())}, sube de 1 a 2 kg.</p>`},
+      <p class="g-note">Cuando completas <b>todas las series en el tope del rango</b>, sube ${fmtKg(step)} kg y vuelve al mínimo de repeticiones. En mancuernas sube 2 kg y en máquinas o poleas 5 kg. Si en tu gimnasio el salto es distinto, cámbialo en las notas del ejercicio (botón ✎).</p>`},
     {lbl:'Paso 4', title:`Bloques de ${len} semanas`, body:`
       <p>Tu plan se organiza en bloques. Cada semana aprietas un poco más y la última es de <b>descarga</b>.</p>
       <div class="g-weeks">${rirList(len).map((r,i)=>`<div class="${r==='D'?'dl':''} ${i===wi.w?'now':''}"><span>S${i+1}</span><b>${r==='D'?'Descarga':'RIR '+r}</b></div>`).join('')}</div>
@@ -929,7 +966,15 @@ function deleteHist(){
 /* ================= Peso sugerido y récords ================= */
 const kgStr = v => { const r=Math.round(v*100)/100; return String(r).replace('.',','); };
 function repRange(e){ const m=String(e.r).match(/(\d+)(?:\D+(\d+))?/); const lo=m?+m[1]:8, hi=m&&m[2]?+m[2]:lo; return [lo,hi]; }
-function incFor(e){ if(/mancuerna|goblet/i.test(e.n)) return 2; if(e.k==='c') return (e.p==='squat'||e.p==='hinge') ? 5 : 2.5; return 2; }
+function equipType(x){ const n=x.n.toLowerCase(); return /barra|landmine|peso muerto convencional/.test(n)?'Barra':/mancuerna|goblet/.test(n)?'Mancuernas':/polea|cruce|face pull|pallof|jalón/.test(n)?'Polea':/máquina|prensa|contractora|hack|curl femoral|extensión de cuádriceps|abducción|hiperextensiones/.test(n)?'Máquina':'Peso corporal'; }
+function defaultInc(e){
+  const t=equipType(e);
+  if(t==='Mancuernas') return 2;
+  if(t==='Máquina' || t==='Polea') return 5;          // placas a ambos lados o bloque de pesas: saltos de 5 kg
+  if(t==='Barra') return (e.p==='squat'||e.p==='hinge') ? 5 : 2.5;
+  return 2.5;                                          // lastre en peso corporal
+}
+function incFor(e){ const v=num((EXSET[e.id]||{}).inc); return v>0 ? v : defaultInc(e); }
 function suggest(e, wi=weekInfo()){
   const [lo,hi]=repRange(e), last=(LAST[e.id]||[]).filter(x=>x.kg!==''||x.reps!=='');
   if(!last.length) return {kg:'', reps:String(lo), title:`Primera vez: ${e.r}${e.t==='s'?' s':' reps'}`, why:`Elige un peso con el que te queden ${wi.rir} repeticiones en la recámara.`};
@@ -942,7 +987,7 @@ function suggest(e, wi=weekInfo()){
   const minR=Math.min(...atTop), allHi=last.length>=Math.min(e.s,last.length) && last.every(x=>num(x.reps)>=hi);
   if(wi.deload) return {kg:kgStr(top), reps:String(lo), title:`Hoy: ${kgStr(top)} kg × ${lo}`, why:'Semana de descarga: mismo peso, menos series y lejos del fallo.'};
   if(top===0){
-    if(allHi) return {kg:'', reps:String(hi), up:true, title:`Hoy: añade 2,5 kg de lastre`, why:`Completaste todas las series a ${hi} repeticiones.`};
+    if(allHi) return {kg:'', reps:String(hi), up:true, title:`Hoy: añade ${kgStr(incFor(e))} kg de lastre`, why:`Completaste todas las series a ${hi} repeticiones.`};
     return {kg:'', reps:String(Math.min(hi,minR+1)), title:`Hoy: ${Math.min(hi,minR+1)} reps por serie`, why:`La última vez: ${atTop.join(', ')}.`};
   }
   if(allHi && !wi.adapt){ const nk=top+incFor(e); return {kg:kgStr(nk), reps:String(lo), up:true, title:`Hoy: sube a ${kgStr(nk)} kg × ${lo}`, why:`Completaste todas las series a ${hi} repeticiones con ${kgStr(top)} kg.`}; }
@@ -1120,6 +1165,7 @@ $('main').addEventListener('click', e=>{
   const hr=e.target.closest('[data-hist]'); if(hr){ openHistDetail(+hr.dataset.hist); return; }
   const p=e.target.closest('[data-plan]'); if(p){ planSel=+p.dataset.plan; store.set('ppl-plansel',planSel); render(); return; }
   const x=e.target.closest('[data-exp]'); if(x){ const li=x.closest('.exi'), b=li.querySelector('.exi-b'), open=b.hidden; b.hidden=!open; x.setAttribute('aria-expanded',open); li.toggleAttribute('open-x',open); return; }
+  const nb=e.target.closest('[data-note-id]'); if(nb){ noteSheet(nb.dataset.noteId); return; }
   const a=e.target.closest('[data-act]'); if(!a) return;
   const act=a.dataset.act;
   if(act==='weight') weightSheet();
@@ -1129,7 +1175,7 @@ $('main').addEventListener('click', e=>{
   else if(act==='rir') rirSheet();
   else if(act==='seen'){ seenBlock=weekInfo().block; store.set('ppl-seenblock',seenBlock); render(); }
   else if(act==='restart') sheetConfirm('Empezar desde la semana 1','Tu programa vuelve al bloque 1, semana 1. Tus kg, repeticiones e historial se mantienen.','Empezar de nuevo',()=>{ P.start=Date.now(); store.set('ppl-profile',P); seenBlock=0; store.set('ppl-seenblock',0); render(); toast('Programa reiniciado'); });
-  else if(act==='wipe') sheetConfirm('Borrar todos los datos','Se borrarán tu perfil, kg, repeticiones e historial de este móvil. No se puede deshacer.','Borrar todo',()=>{ ['ppl-profile','ppl-last','ppl-hist','ppl-training','ppl-log','ppl-seenblock'].forEach(k=>{ try{localStorage.removeItem(k);}catch(_){} }); P=null; LAST={}; HIST=[]; training=null; seenBlock=0; openOnboarding(false); });
+  else if(act==='wipe') sheetConfirm('Borrar todos los datos','Se borrarán tu perfil, kg, repeticiones e historial de este móvil. No se puede deshacer.','Borrar todo',()=>{ ['ppl-profile','ppl-last','ppl-hist','ppl-training','ppl-log','ppl-seenblock','ppl-exset'].forEach(k=>{ try{localStorage.removeItem(k);}catch(_){} }); P=null; LAST={}; EXSET={}; HIST=[]; training=null; seenBlock=0; openOnboarding(false); });
 });
 
 /* ================= Arranque ================= */

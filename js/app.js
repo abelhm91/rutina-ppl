@@ -206,6 +206,12 @@ function buildPlan(){
       ex.push(dose(e, si, wi));
     }
     const name = count[type]>1 ? `${T.name} ${seen[type]===1?'A':'B'}` : T.name;
+    ((P.extras||{})[`${type}${off}`]||[]).forEach((x,k)=>{
+      const e=LIB.find(y=>y.id===x.id); if(!e || used.has(e.id)) return;
+      used.add(e.id);
+      const d=dose(e, 90+k, wi); if(x.s) d.s = wi.deload ? Math.max(1,Math.ceil(x.s/2)) : x.s;
+      ex.push({...d, added:'always'});
+    });
     return { id:`${type}${off}`, idx, type, name, c:T.c, focus:T.focus, ex };
   });
 }
@@ -565,6 +571,7 @@ function renderTrainList(){
     <div class="tex-h"><span class="num">${i+1}</span><div><b>${esc(e.n)}</b><small>${e.s} × ${e.r}${e.t==='s'?' s':''} · ${e.rest} · RIR ${esc(wi.rir)}</small></div>
       <div class="tex-acts"><button type="button" class="icon-btn note-btn ${(EXSET[e.id]||{}).note?'has':''}" data-note-id="${e.id}" aria-label="Notas y salto de peso de ${esc(e.n)}">${I.note}</button><button type="button" class="icon-btn swap-btn" data-swap="${i}" aria-label="Cambiar ${esc(e.n)} por otro ejercicio">${I.swap}</button><a class="icon-btn" href="${YT+encodeURIComponent(e.q)}" target="_blank" rel="noopener" aria-label="Ver vídeo de ${esc(e.n)}">${I.yt}</a></div></div>
     ${e.swappedFrom?`<p class="swapped">En lugar de ${esc(e.swappedFrom)}${e.swapKeep?' · resto del bloque':' · solo hoy'}</p>`:''}
+    ${e.added?`<div class="added-row"><span>Añadido por ti · ${e.added==='always'?'en tu rutina':'solo hoy'}</span><button type="button" class="link-btn" data-rm="${i}">Quitar</button></div>`:''}
     ${noteLine(e)}
     <div class="sug ${sg.up?'up':''}"><span class="sug-i" aria-hidden="true">${sg.up?'↑':'→'}</span><div><b>${esc(sg.title)}</b><small>${esc(sg.why)}</small></div></div>
     ${lt?`<p class="last">${esc(lt)}</p>`:''}
@@ -576,7 +583,7 @@ function renderTrainList(){
         <label class="fld"><input id="rp-${i}-${j}" type="text" inputmode="numeric" autocomplete="off" placeholder="${esc(sg.reps)}" value="${esc(st.reps)}" data-f="reps" aria-label="${unit}, serie ${j+1}"><span>${unit}</span></label>
         <button type="button" class="tick" aria-pressed="${st.done}" aria-label="Serie ${j+1} hecha">${I.check}</button>
       </div>`; }).join('')}
-    </div></section>`; }).join('');
+    </div></section>`; }).join('') + `<button type="button" class="add-ex" id="addEx">+ Añadir ejercicio</button>`;
 }
 function scrollToCurrent(smooth=true){
   const i=currentIdx(); if(i<0) return; const el=document.querySelector(`.tex[data-i="${i}"]`); if(!el) return;
@@ -591,6 +598,8 @@ $('tList').addEventListener('input', e=>{
 $('tList').addEventListener('click', e=>{
   const sb=e.target.closest('[data-swap]'); if(sb){ swapSheet(+sb.dataset.swap); return; }
   const nb=e.target.closest('[data-note-id]'); if(nb){ noteSheet(nb.dataset.noteId); return; }
+  if(e.target.closest('#addEx')){ addSheet(); return; }
+  const rm=e.target.closest('[data-rm]'); if(rm){ removeSheet(+rm.dataset.rm); return; }
   const tick=e.target.closest('.tick'); if(!tick) return;
   unlockAudio();
   const row=tick.closest('.set'), i=+tick.closest('.tex').dataset.i, j=+row.dataset.j;
@@ -705,7 +714,12 @@ function doSwap(i, newId, keep){
   const s=training.sess, cur=s.ex[i], nx=LIB.find(x=>x.id===newId); if(!nx) return;
   const wi=weekInfo(), si=cur.si??i;
   const orig = cur.swappedFrom || cur.n;
-  const ne = {...dose(nx, si, wi), swappedFrom: orig===nx.n?undefined:orig, swapKeep:keep};
+  const ne = {...dose(nx, si, wi), swappedFrom: orig===nx.n?undefined:orig, swapKeep:keep, added:cur.added};
+  if(cur.added){ ne.s=cur.s; }
+  if(cur.added==='always' && keep){
+    const arr=(P.extras||{})[training.sid]||[]; const it=arr.find(x=>x.id===cur.id); if(it) it.id=newId;
+    store.set('ppl-profile',P); keep=false; ne.swapKeep=true;
+  }
   s.ex[i]=ne;
   training.sets[i]=Array.from({length:ne.s},()=>({kg:'',reps:'',done:false}));
   training.pr=(training.pr||[]).filter(k=>!k.startsWith(i+'-'));
@@ -744,6 +758,74 @@ function noteSheet(id){
     const c=sh.querySelector('[data-clear]'); if(c) c.onclick=()=>{ save(null); toast('Nota borrada'); };
     sh.querySelector('[data-no]').onclick=closeSheet;
   });
+}
+
+
+/* ================= Añadir ejercicio durante el entrenamiento ================= */
+const GROUPS = ['Pecho','Espalda','Hombros','Brazos','Piernas','Glúteo','Abdomen'];
+let addState = null;
+function addCandidates(){
+  const inSession=new Set(training.sess.ex.map(x=>x.id));
+  return LIB.filter(x=>x.eq.includes(P.eq) && !inSession.has(x.id));
+}
+function addSheet(){
+  const s=training.sess;
+  const guess = s.c==='push'?'Pecho':s.c==='pull'?'Espalda':'Piernas';
+  addState = {q:'', g:guess, pick:null, sets:3, keep:false};
+  openSheet(`<span class="lbl">Añadir ejercicio</span><h3>${esc(s.name)}</h3>
+    <label class="search"><input id="addQ" type="search" placeholder="Buscar ejercicio…" autocomplete="off" aria-label="Buscar ejercicio"></label>
+    <div class="chips-scroll" id="addG">${['Todos',...GROUPS].map(g=>`<button type="button" class="echip" data-g="${g}" aria-pressed="${g===guess}">${g}</button>`).join('')}</div>
+    <div class="swap-list" id="addList" role="radiogroup" aria-label="Ejercicios"></div>
+    <div id="addOpts" hidden>
+      <div class="lbl">Series</div>
+      <div class="stepper"><button type="button" data-step="-1" aria-label="Una serie menos">−</button><b id="addSets">3</b><button type="button" data-step="1" aria-label="Una serie más">+</button></div>
+      <div class="lbl">¿Hasta cuándo?</div>
+      <div class="oseg n2"><button type="button" data-keep="0" aria-pressed="true">Solo hoy</button><button type="button" data-keep="1" aria-pressed="false">Siempre en ${esc(s.name)}</button></div>
+    </div>
+    <div class="sheet-btns"><button type="button" class="btn primary" data-ok disabled>Añadir</button><button type="button" class="btn ghost" data-no>Cancelar</button></div>`,
+  sh=>{
+    const draw=()=>{
+      const q=addState.q.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'');
+      const list=addCandidates().filter(x=>(addState.g==='Todos'||x.g===addState.g||(addState.g==='Piernas'&&x.g==='Glúteo')) && (!q || x.n.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').includes(q) || x.m.join(' ').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').includes(q)));
+      const inj=P.inj||[];
+      $('addList').innerHTML = list.length ? list.map(x=>{ const warn=inj.filter(k=>x.av.includes(k)).map(k=>INJ[k]);
+        return `<button type="button" class="swap-opt" role="radio" aria-checked="${x.id===addState.pick}" data-pick="${x.id}"><span class="so-main"><b>${esc(x.n)}</b><small>${esc(x.m.join(' · '))}</small>${warn.length?`<small class="so-warn">Cuidado: carga ${esc(warn.join(', ').toLowerCase())}</small>`:''}</span><span class="so-tag">${equipType(x)}</span></button>`; }).join('')
+        : '<p class="empty">No hay ejercicios que coincidan.</p>';
+    };
+    draw();
+    $('addQ').addEventListener('input', e=>{ addState.q=e.target.value; draw(); });
+    sh.querySelector('#addG').onclick=e=>{ const b=e.target.closest('[data-g]'); if(!b) return; addState.g=b.dataset.g; sh.querySelectorAll('[data-g]').forEach(x=>x.setAttribute('aria-pressed',x===b)); draw(); };
+    $('addList').onclick=e=>{ const b=e.target.closest('[data-pick]'); if(!b) return; addState.pick=b.dataset.pick;
+      const ex=LIB.find(x=>x.id===addState.pick); addState.sets=Math.min(4, dose(ex, 90, weekInfo()).s); $('addSets').textContent=addState.sets;
+      $('addList').querySelectorAll('[data-pick]').forEach(x=>x.setAttribute('aria-checked',x===b)); $('addOpts').hidden=false; sh.querySelector('[data-ok]').disabled=false; };
+    sh.querySelectorAll('[data-step]').forEach(b=>b.onclick=()=>{ addState.sets=Math.max(1,Math.min(6,addState.sets+ +b.dataset.step)); $('addSets').textContent=addState.sets; });
+    sh.querySelectorAll('[data-keep]').forEach(b=>b.onclick=()=>{ addState.keep=b.dataset.keep==='1'; sh.querySelectorAll('[data-keep]').forEach(x=>x.setAttribute('aria-pressed',x===b)); });
+    sh.querySelector('[data-ok]').onclick=()=>{ if(addState.pick){ doAdd(addState.pick, addState.sets, addState.keep); closeSheet(); } };
+    sh.querySelector('[data-no]').onclick=closeSheet;
+  });
+}
+function doAdd(id, sets, keep){
+  const ex=LIB.find(x=>x.id===id); if(!ex) return;
+  const wi=weekInfo(), s=training.sess;
+  const ne={...dose(ex, 90+s.ex.length, wi), s:sets, added: keep?'always':'today'};
+  s.ex.push(ne);
+  training.sets.push(Array.from({length:sets},()=>({kg:'',reps:'',done:false})));
+  if(keep){ P.extras=P.extras||{}; (P.extras[training.sid]=P.extras[training.sid]||[]).push({id, s:sets}); store.set('ppl-profile',P); }
+  saveTraining(); renderTrainList(); updTrain();
+  const el=document.querySelector(`.tex[data-i="${s.ex.length-1}"]`); if(el) $('tList').scrollTo({top:el.offsetTop-$('tList').offsetTop-8, behavior:'smooth'});
+  toast(`Añadido: ${ex.n}`);
+}
+function removeSheet(i){
+  const e=training.sess.ex[i], done=training.sets[i].filter(x=>x.done).length;
+  const doRm=(fromPlan)=>{
+    training.sess.ex.splice(i,1); training.sets.splice(i,1);
+    training.pr=(training.pr||[]).filter(k=>!k.startsWith(i+'-')).map(k=>{ const [a,b]=k.split('-').map(Number); return a>i?`${a-1}-${b}`:k; });
+    if(fromPlan){ const arr=(P.extras||{})[training.sid]||[]; P.extras[training.sid]=arr.filter(x=>x.id!==e.id); store.set('ppl-profile',P); }
+    saveTraining(); renderTrainList(); updTrain(); closeSheet(); toast('Ejercicio quitado');
+  };
+  openSheet(`<h3>Quitar ${esc(e.n)}</h3><p class="tip">${done?`Se borrarán las ${done} series que has marcado. `:''}${e.added==='always'?'Puedes quitarlo solo de hoy o también de tu rutina.':'Se quitará del entrenamiento de hoy.'}</p>
+    <div class="sheet-btns">${e.added==='always'?'<button type="button" class="btn primary" data-plan>Quitar de mi rutina</button><button type="button" class="btn ghost" data-today>Solo de hoy</button>':'<button type="button" class="btn primary" data-today>Quitar</button>'}<button type="button" class="btn ghost" data-no>Cancelar</button></div>`,
+  sh=>{ const a=sh.querySelector('[data-plan]'); if(a) a.onclick=()=>doRm(true); sh.querySelector('[data-today]').onclick=()=>doRm(false); sh.querySelector('[data-no]').onclick=closeSheet; });
 }
 
 /* ================= Hojas inferiores ================= */
@@ -966,7 +1048,7 @@ function deleteHist(){
 /* ================= Peso sugerido y récords ================= */
 const kgStr = v => { const r=Math.round(v*100)/100; return String(r).replace('.',','); };
 function repRange(e){ const m=String(e.r).match(/(\d+)(?:\D+(\d+))?/); const lo=m?+m[1]:8, hi=m&&m[2]?+m[2]:lo; return [lo,hi]; }
-function equipType(x){ const n=x.n.toLowerCase(); return /barra|landmine|peso muerto convencional/.test(n)?'Barra':/mancuerna|goblet/.test(n)?'Mancuernas':/polea|cruce|face pull|pallof|jalón/.test(n)?'Polea':/máquina|prensa|contractora|hack|curl femoral|extensión de cuádriceps|abducción|hiperextensiones/.test(n)?'Máquina':'Peso corporal'; }
+function equipType(x){ const n=x.n.toLowerCase(); return /barra|landmine|peso muerto convencional|hip thrust/.test(n)?'Barra':/mancuerna|goblet|martillo|búlgara|zancadas|subidas al banco|pájaros|patada de tríceps/.test(n)?'Mancuernas':/polea|cruce|face pull|pallof|jalón/.test(n)?'Polea':/máquina|prensa|contractora|hack|curl femoral|extensión de cuádriceps|abducción|hiperextensiones/.test(n)?'Máquina':'Peso corporal'; }
 function defaultInc(e){
   const t=equipType(e);
   if(t==='Mancuernas') return 2;

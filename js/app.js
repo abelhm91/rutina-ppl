@@ -50,7 +50,13 @@ const ACT = {
 };
 const INJ = {h:"Hombro",c:"Codo",m:"Muñeca",l:"Zona lumbar",r:"Rodilla"};
 const PRIO = ["Pecho","Espalda","Hombros","Brazos","Piernas","Glúteo","Abdomen"];
-const SPLIT_NAME = d => ({2:"Cuerpo completo · 2 días",3:"3 días",4:"Torso / Pierna · 4 días",5:"Empuje · Tirón · Piernas + Torso / Pierna",6:"Empuje · Tirón · Piernas × 2"})[d];
+const SPLIT3 = {
+  ulu:{t:"Torso / Piernas / Torso", d:"Pecho, espalda, hombro y brazos dos veces por semana; las piernas en su propio día.", tag:"Recomendada"},
+  ppl:{t:"Empuje / Tirón / Piernas", d:"Un día para cada bloque. Cada músculo una vez por semana, con más volumen ese día."},
+  full:{t:"Cuerpo completo × 3", d:"Todo el cuerpo en cada sesión. Mezcla piernas cada día; la mejor para aprender la técnica."}
+};
+const split3 = p => SPLIT3[p.split3] ? p.split3 : 'ulu';
+const SPLIT_NAME = p => p.days===3 ? SPLIT3[split3(p)].t+' · 3 días' : ({2:"Cuerpo completo · 2 días",4:"Torso / Pierna · 4 días",5:"Empuje · Tirón · Piernas + Torso / Pierna",6:"Empuje · Tirón · Piernas × 2"})[p.days];
 
 /* ================= Estado ================= */
 let P = store.get('ppl-profile', null);   // perfil
@@ -91,7 +97,12 @@ function blockFocus(block){
 function splitFor(p){
   const d=p.days;
   if(d<=2) return [["fullA",0],["fullB",0]];
-  if(d===3) return p.exp==='beg' ? [["fullA",0],["fullB",0],["fullC",0]] : [["push",0],["pull",0],["legs",0]];
+  if(d===3){
+    const k=split3(p);
+    if(k==='full') return [["fullA",0],["fullB",0],["fullC",0]];
+    if(k==='ppl') return [["push",0],["pull",0],["legs",0]];
+    return [["upper",0],["legs",0],["upperB",1]];           // Torso A / Piernas / Torso B
+  }
   if(d===4) return [["upper",0],["lower",0],["upper",1],["lower",1]];
   if(d===5) return [["push",0],["pull",0],["legs",0],["upper",1],["lower",1]];
   return [["push",0],["pull",0],["legs",0],["push",1],["pull",1],["legs",1]];
@@ -188,11 +199,12 @@ function buildPlan(){
   const wi = weekInfo();
   const maxEx = exPerSession(P);
   const split = splitFor(P);
-  const count = {}; split.forEach(([t])=>count[t]=(count[t]||0)+1);
+  const count = {}; split.forEach(([t])=>{ const n=TPL[t].name; count[n]=(count[n]||0)+1; });
   const seen = {};
   const chosen = chooseSlots(split, maxEx);
+  const weekIds = new Set();   // para que las sesiones repetidas (Torso A/B, Empuje A/B…) usen variantes distintas
   return split.map(([type,off],idx) => {
-    const T = TPL[type]; seen[type]=(seen[type]||0)+1;
+    const T = TPL[type]; seen[T.name]=(seen[T.name]||0)+1;
     const used = new Set(), ex = [];
     for(const {pat, si} of chosen[idx].chosen){
       const opts = allowed(pat).filter(e=>!used.has(e.id));
@@ -200,12 +212,13 @@ function buildPlan(){
       const isMainSlot = si<2;
       const rot = isMainSlot ? Math.floor(wi.block/2) + off : wi.block + off + si;
       let e = opts[rot % opts.length];
+      if(weekIds.has(e.id)){ for(let k=1;k<opts.length;k++){ const alt=opts[(rot+k)%opts.length]; if(!weekIds.has(alt.id)){ e=alt; break; } } }
       const sw = (P.swaps||{})[`${type}${off}:${si}`];
       if(sw && sw.block===wi.block){ const alt=opts.find(x=>x.id===sw.id); if(alt) e=alt; }
-      used.add(e.id);
+      used.add(e.id); weekIds.add(e.id);
       ex.push(dose(e, si, wi));
     }
-    const name = count[type]>1 ? `${T.name} ${seen[type]===1?'A':'B'}` : T.name;
+    const name = count[T.name]>1 ? `${T.name} ${seen[T.name]===1?'A':'B'}` : T.name;
     ((P.extras||{})[`${type}${off}`]||[]).forEach((x,k)=>{
       const e=LIB.find(y=>y.id===x.id); if(!e || used.has(e.id)) return;
       used.add(e.id);
@@ -384,7 +397,7 @@ function renderProfile(m){
     </section>
     <section class="card">
       <div class="sec-h mb8"><h3>Tu plan</h3></div>
-      ${row('Objetivo',GOALS[P.goal].t)}${row('Nivel',EXP[P.exp].t+(P.back?' · tras un parón':''))}${row('Rutina',SPLIT_NAME(P.days))}${row('Duración',`~${estMinutes(buildPlan()[0])} min por sesión`)}${row('Lugar',EQUIP[P.eq].t)}${row('Molestias',(P.inj||[]).length?(P.inj.map(x=>INJ[x]).join(', ')):'Ninguna')}${row('Prioridad',(P.prio||[]).join(', ')||'Equilibrado')}${row('Progreso',`Bloque ${wi.block+1}, semana ${wi.w+1} de ${wi.len}`)}
+      ${row('Objetivo',GOALS[P.goal].t)}${row('Nivel',EXP[P.exp].t+(P.back?' · tras un parón':''))}${row('Rutina',SPLIT_NAME(P))}${row('Duración',`~${estMinutes(buildPlan()[0])} min por sesión`)}${row('Lugar',EQUIP[P.eq].t)}${row('Molestias',(P.inj||[]).length?(P.inj.map(x=>INJ[x]).join(', ')):'Ninguna')}${row('Prioridad',(P.prio||[]).join(', ')||'Equilibrado')}${row('Progreso',`Bloque ${wi.block+1}, semana ${wi.w+1} de ${wi.len}`)}
     </section>
     <div class="sec-h"><h3>Nutrición</h3><span class="lbl">Mantenimiento ≈ ${es(n.tdee)} kcal</span></div>
     <div class="stat-grid">
@@ -426,7 +439,7 @@ const STEPS = [
   {id:'time', title:'¿Cuántos días puedes entrenar?', sub:'Elige los días que de verdad vas a poder cumplir cada semana. La duración de cada sesión la ajustamos nosotros para que la rutina esté completa.',
     ok:d=>d.days>=2,
     html:d=>`<div class="lbl">Días por semana</div>${seg('days',[[2,'2'],[3,'3'],[4,'4'],[5,'5'],[6,'6']],d.days)}
-      <p class="hint">${d.days?esc(splitHint(d)):'&nbsp;'}</p>
+      ${d.days===3?`<div class="lbl" style="margin-top:6px">Tipo de rutina</div><div class="ocards">${Object.entries(SPLIT3).map(([v,o])=>`<button type="button" class="ocard" data-k="split3" data-v="${v}" aria-pressed="${split3(d)===v}"><b>${o.t}${o.tag?` <span class="rec">${o.tag}</span>`:''}</b><small>${o.d}</small></button>`).join('')}</div>`:`<p class="hint">${d.days?esc(splitHint(d)):'&nbsp;'}</p>`}
       ${d.days?`<p class="hint">${esc(timeHint(d))}</p>`:''}`},
   {id:'eq', title:'¿Dónde entrenas?', sub:'Elegimos los ejercicios según el material que tengas.',
     ok:d=>!!d.eq, html:d=>cards('eq',EQUIP,d.eq)},
@@ -450,7 +463,7 @@ function timeHint(d){
   return `Cada sesión durará unos ${lo===hi?lo:lo+'–'+hi} minutos, calentamiento incluido.`;
 }
 function splitHint(d){
-  return ({2:"Cuerpo completo dos veces por semana.",3:d.exp==='beg'?"Cuerpo completo tres veces: lo mejor para empezar.":"Empuje, tirón y piernas.",4:"Torso y pierna, dos veces cada uno.",5:"Empuje, tirón, piernas, torso y pierna.",6:"Empuje, tirón y piernas, dos veces por semana."})[d.days];
+  return ({2:"Cuerpo completo dos veces por semana.",3:"",4:"Torso y pierna, dos veces cada uno.",5:"Empuje, tirón, piernas, torso y pierna.",6:"Empuje, tirón y piernas, dos veces por semana."})[d.days];
 }
 function summaryHtml(d){
   const saveP = P; P = {...d, start:Date.now(), inj:d.inj||[], prio:d.prio||[]};
@@ -458,7 +471,7 @@ function summaryHtml(d){
   P = saveP;
   return `<div class="sum-plan">
     <div class="kv"><span>Objetivo</span><b>${GOALS[d.goal].t}</b></div>
-    <div class="kv"><span>Rutina</span><b>${esc(SPLIT_NAME(d.days))}</b></div>
+    <div class="kv"><span>Rutina</span><b>${esc(SPLIT_NAME(d))}</b></div>
     <div class="kv"><span>Sesiones</span><b>${plan.map(s=>esc(s.name)).join(', ')}</b></div>
     <div class="kv"><span>Por sesión</span><b>${plan[0].ex.length} ejercicios · ~${estMinutes(plan[0])} min</b></div>
     <div class="kv"><span>Bloques</span><b>${len} semanas con descarga al final</b></div>
@@ -895,7 +908,7 @@ function guideSlides(){
   const fmtKg = v => String(v).replace('.',',');
   return [
     {lbl:'Paso 1', title:'Tu rutina', body:`
-      <p>${esc(P.name)}, entrenas <b>${P.days} días por semana</b> con una rutina de <b>${esc(SPLIT_NAME(P.days).toLowerCase())}</b>, pensada para <b>${esc(GOALS[P.goal].t.toLowerCase())}</b>.</p>
+      <p>${esc(P.name)}, entrenas <b>${P.days} días por semana</b> con una rutina de <b>${esc(SPLIT_NAME(P).toLowerCase())}</b>, pensada para <b>${esc(GOALS[P.goal].t.toLowerCase())}</b>.</p>
       <div class="g-sessions">${plan.map((s,i)=>`<div style="--day:var(--${s.c})"><span>${i+1}</span><b>${esc(s.name)}</b><small>${s.ex.length} ejercicios</small></div>`).join('')}</div>
       <p class="g-note">Las sesiones van en orden. La pantalla de inicio te dice cuál toca. Si un día no puedes ir, al volver haz la siguiente: no hace falta recuperar la que faltó.</p>`},
     {lbl:'Paso 2', title:'Cómo hacer cada serie', body:`

@@ -102,6 +102,7 @@ const TPL = {
   pull:{name:"Tirón",c:"pull",focus:"Espalda · bíceps · hombro posterior",slots:["vpull","hpull","hpull","reardelt","biceps","latiso","biceps","core"]},
   legs:{name:"Piernas",c:"legs",focus:"Cuádriceps · femoral · glúteo",slots:["squat","hinge","lunge","hamcurl","quadext","calves","glute","core"]},
   upper:{name:"Torso",c:"push",focus:"Pecho · espalda · hombro · brazos",slots:["hpress","hpull","vpress","vpull","lateral","biceps","triceps","reardelt"]},
+  upperB:{name:"Torso",c:"pull",focus:"Pecho alto · espalda · hombro · brazos",slots:["ipress","vpull","hpull","lateral","biceps","triceps","vpress","reardelt"]},
   lower:{name:"Pierna",c:"legs",focus:"Cuádriceps · femoral · glúteo · gemelo",slots:["squat","hinge","lunge","hamcurl","quadext","calves","core","glute"]},
   fullA:{name:"Cuerpo completo A",c:"push",focus:"Sentadilla · empuje · jalón",slots:["squat","hpress","vpull","hinge","lateral","biceps","triceps","core"]},
   fullB:{name:"Cuerpo completo B",c:"pull",focus:"Cadera · remo · press hombro",slots:["hinge","hpull","ipress","lunge","vpress","reardelt","core","calves"]},

@@ -214,7 +214,7 @@ function buildPlan(){
       let e = opts[rot % opts.length];
       if(weekIds.has(e.id)){ for(let k=1;k<opts.length;k++){ const alt=opts[(rot+k)%opts.length]; if(!weekIds.has(alt.id)){ e=alt; break; } } }
       const sw = (P.swaps||{})[`${type}${off}:${si}`];
-      if(sw && sw.block===wi.block){ const alt=allowed(pat,true).find(x=>x.id===sw.id && !used.has(x.id)); if(alt) e=alt; }
+      if(sw && sw.block===wi.block){ const alt=LIB.find(x=>x.id===sw.id && x.eq.includes(P.eq) && !used.has(x.id)); if(alt) e=alt; }
       used.add(e.id); weekIds.add(e.id);
       ex.push(dose(e, si, wi));
     }
@@ -703,27 +703,44 @@ let swapPick = null;
 function swapOptions(i){
   const s=training.sess, cur=s.ex[i];
   const inSession=new Set(s.ex.map(x=>x.id));
-  return allowed(cur.p, true).filter(x=>!inSession.has(x.id));
+  const same = allowed(cur.p, true).filter(x=>!inSession.has(x.id));
+  const sameIds = new Set(same.map(x=>x.id));
+  const grp = cur.g==='Glúteo' ? ['Glúteo','Piernas'] : cur.g==='Piernas' ? ['Piernas','Glúteo'] : [cur.g];
+  const other = LIB.filter(x=>grp.includes(x.g) && x.p!==cur.p && x.eq.includes(P.eq) && !inSession.has(x.id) && !sameIds.has(x.id));
+  return {same, other};
 }
 function swapSheet(i){
-  const cur=training.sess.ex[i], opts=swapOptions(i), done=training.sets[i].filter(x=>x.done).length;
+  const cur=training.sess.ex[i], {same, other}=swapOptions(i), done=training.sets[i].filter(x=>x.done).length;
   swapPick=null;
-  const lastLine=id=>{ const l=(LAST[id]||[]).filter(x=>x.kg||x.reps); return l.length?`Última vez: ${l.map(x=>`${x.kg||'–'}×${x.reps||'–'}`).slice(0,3).join(' · ')}`:'Sin registros todavía'; };
-  const eqTag=equipType;
+  const inj=P.inj||[];
+  const lastLine=id=>{ const l=(LAST[id]||[]).filter(x=>x.kg||x.reps); return l.length?`Última vez: ${l.map(x=>`${x.kg||'–'}×${x.reps||'–'}`).slice(0,3).join(' · ')}`:''; };
+  const norm=t=>t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'');
+  const opt=x=>{ const warn=inj.filter(k=>x.av.includes(k)).map(k=>INJ[k]); const ll=lastLine(x.id);
+    return `<button type="button" class="swap-opt" role="radio" aria-checked="${x.id===swapPick}" data-pick="${x.id}" data-q="${esc(norm(x.n+' '+x.m.join(' ')))}">
+      <span class="so-main"><b>${esc(x.n)}${x.x?' <span class="so-new">Nuevo</span>':''}</b><small>${esc(x.m.join(' · '))}</small>${ll?`<small class="so-last">${esc(ll)}</small>`:''}${warn.length?`<small class="so-warn">Cuidado: carga ${esc(warn.join(', ').toLowerCase())}</small>`:''}</span>
+      <span class="so-tag">${equipType(x)}</span></button>`; };
+  const total=same.length+other.length;
   openSheet(`<span class="lbl">Cambiar ejercicio</span><h3>${esc(cur.n)}</h3>
-    <p class="tip">Alternativas de ${PAT_NAME[cur.p]||'este grupo'} que encajan con tu material${(P.inj||[]).length?' y tus molestias':''}.</p>
-    ${opts.length?`<div class="swap-list" role="radiogroup" aria-label="Alternativas">${opts.map(x=>`<button type="button" class="swap-opt" role="radio" aria-checked="false" data-pick="${x.id}">
-        <span class="so-main"><b>${esc(x.n)}</b><small>${esc(x.m.join(' · '))}</small><small class="so-last">${esc(lastLine(x.id))}</small></span>
-        <span class="so-tag">${eqTag(x)}</span></button>`).join('')}</div>
-      ${done?`<p class="warn">Tienes ${done} ${done===1?'serie marcada':'series marcadas'} en este ejercicio. Se quitarán al cambiarlo.</p>`:''}
-      <div class="lbl">¿Hasta cuándo?</div>
-      <div class="oseg n2 swap-when"><button type="button" data-when="today" aria-pressed="true">Solo hoy</button><button type="button" data-when="block" aria-pressed="false">Resto del bloque</button></div>
-      <div class="sheet-btns"><button type="button" class="btn primary" data-ok disabled>Cambiar ejercicio</button><button type="button" class="btn ghost" data-no>Cancelar</button></div>`
-    :`<p class="note">No hay otra alternativa para este ejercicio con tu material${(P.inj||[]).length?' y tus molestias':''}. Puedes hacer otra variante por tu cuenta y apuntar los kg igualmente.</p><div class="sheet-btns"><button type="button" class="btn ghost" data-no>Cerrar</button></div>`}`,
+    ${total?`<label class="search"><input id="swQ" type="search" placeholder="Buscar entre ${total} ejercicios…" autocomplete="off" aria-label="Buscar ejercicio"></label>
+      <div class="sw-sec" data-sec="same"><div class="lbl">Mismo movimiento · ${PAT_NAME[cur.p]||''} (${same.length})</div><div class="swap-list open" role="radiogroup" aria-label="Mismo movimiento">${same.map(opt).join('')||'<p class="empty">No hay otra variante con tu material.</p>'}</div></div>
+      ${other.length?`<div class="sw-sec" data-sec="other"><div class="lbl">Otros ejercicios de ${esc((cur.g==='Glúteo'?'pierna y glúteo':cur.g==='Piernas'?'pierna y glúteo':cur.g).toLowerCase())} (${other.length})</div><div class="swap-list open" role="radiogroup" aria-label="Otros ejercicios">${other.map(opt).join('')}</div></div>`:''}
+      <p class="empty" id="swNone" hidden>No hay ejercicios que coincidan.</p>
+      <div class="sw-actions">
+        ${done?`<p class="warn">Tienes ${done} ${done===1?'serie marcada':'series marcadas'} en este ejercicio. Se quitarán al cambiarlo.</p>`:''}
+        <div class="oseg n2 swap-when"><button type="button" data-when="today" aria-pressed="true">Solo hoy</button><button type="button" data-when="block" aria-pressed="false">Resto del bloque</button></div>
+        <div class="sheet-btns"><button type="button" class="btn primary" data-ok disabled>Elige un ejercicio</button><button type="button" class="btn ghost" data-no>Cancelar</button></div>
+      </div>`
+    :`<p class="note">No hay otra alternativa para este ejercicio con tu material. Puedes hacer otra variante por tu cuenta y apuntar los kg igualmente.</p><div class="sheet-btns"><button type="button" class="btn ghost" data-no>Cerrar</button></div>`}`,
   sh=>{
     let when='today';
     sh.querySelectorAll('[data-pick]').forEach(b=>b.onclick=()=>{
-      swapPick=b.dataset.pick; sh.querySelectorAll('[data-pick]').forEach(x=>x.setAttribute('aria-checked',x===b)); sh.querySelector('[data-ok]').disabled=false;
+      swapPick=b.dataset.pick; sh.querySelectorAll('[data-pick]').forEach(x=>x.setAttribute('aria-checked',x===b));
+      const ok=sh.querySelector('[data-ok]'); ok.disabled=false; ok.textContent='Cambiar por '+(LIB.find(x=>x.id===swapPick)||{}).n;
+    });
+    const q=sh.querySelector('#swQ'); if(q) q.addEventListener('input',()=>{
+      const v=norm(q.value.trim()); let any=0;
+      sh.querySelectorAll('.sw-sec').forEach(sec=>{ let n=0; sec.querySelectorAll('[data-pick]').forEach(b=>{ const hit=!v||b.dataset.q.includes(v); b.hidden=!hit; if(hit) n++; }); sec.hidden=!n; any+=n; });
+      sh.querySelector('#swNone').hidden=!!any;
     });
     sh.querySelectorAll('[data-when]').forEach(b=>b.onclick=()=>{ when=b.dataset.when; sh.querySelectorAll('[data-when]').forEach(x=>x.setAttribute('aria-pressed',x===b)); });
     const ok=sh.querySelector('[data-ok]'); if(ok) ok.onclick=()=>{ if(!swapPick) return; doSwap(i, swapPick, when==='block'); closeSheet(); };
@@ -866,7 +883,7 @@ function changeSets(i, delta){
 }
 
 /* ================= Hojas inferiores ================= */
-function openSheet(html,bind){ $('sheet').innerHTML='<div class="grab"></div>'+html; $('scrim').hidden=false; bind&&bind($('sheet')); const f=$('sheet').querySelector('input,button'); f&&f.focus(); }
+function openSheet(html,bind){ $('sheet').innerHTML='<div class="grab"></div>'+html; $('scrim').hidden=false; bind&&bind($('sheet')); const f=$('sheet').querySelector('button'); f&&f.focus({preventScroll:true}); }
 function closeSheet(){ $('scrim').hidden=true; }
 $('scrim').addEventListener('click', e=>{ if(e.target.id==='scrim') closeSheet(); });
 document.addEventListener('keydown', e=>{ if(e.key==='Escape' && !$('scrim').hidden) closeSheet(); });

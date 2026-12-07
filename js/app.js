@@ -596,6 +596,11 @@ function renderTrainList(){
         <label class="fld"><input id="rp-${i}-${j}" type="text" inputmode="numeric" autocomplete="off" placeholder="${esc(sg.reps)}" value="${esc(st.reps)}" data-f="reps" aria-label="${unit}, serie ${j+1}"><span>${unit}</span></label>
         <button type="button" class="tick" aria-pressed="${st.done}" aria-label="Serie ${j+1} hecha">${I.check}</button>
       </div>`; }).join('')}
+      <div class="set-ctrl">
+        <button type="button" class="set-btn" data-setadd="${i}" aria-label="Añadir una serie a ${esc(e.n)}">+ Serie</button>
+        ${training.sets[i].length>1 && !training.sets[i][training.sets[i].length-1].done ? `<button type="button" class="set-btn rm" data-setrm="${i}" aria-label="Quitar la última serie de ${esc(e.n)}">− Serie</button>` : ''}
+        ${training.sets[i].length!==e.s ? `<span class="set-diff">${training.sets[i].length>e.s?'+':''}${training.sets[i].length-e.s} sobre el plan</span>` : ''}
+      </div>
     </div></section>`; }).join('') + `<button type="button" class="add-ex" id="addEx">+ Añadir ejercicio</button>`;
 }
 function scrollToCurrent(smooth=true){
@@ -612,6 +617,8 @@ $('tList').addEventListener('click', e=>{
   const sb=e.target.closest('[data-swap]'); if(sb){ swapSheet(+sb.dataset.swap); return; }
   const nb=e.target.closest('[data-note-id]'); if(nb){ noteSheet(nb.dataset.noteId); return; }
   if(e.target.closest('#addEx')){ addSheet(); return; }
+  const sa=e.target.closest('[data-setadd]'); if(sa){ changeSets(+sa.dataset.setadd, 1); return; }
+  const sr=e.target.closest('[data-setrm]'); if(sr){ changeSets(+sr.dataset.setrm, -1); return; }
   const rm=e.target.closest('[data-rm]'); if(rm){ removeSheet(+rm.dataset.rm); return; }
   const tick=e.target.closest('.tick'); if(!tick) return;
   unlockAudio();
@@ -839,6 +846,23 @@ function removeSheet(i){
   openSheet(`<h3>Quitar ${esc(e.n)}</h3><p class="tip">${done?`Se borrarán las ${done} series que has marcado. `:''}${e.added==='always'?'Puedes quitarlo solo de hoy o también de tu rutina.':'Se quitará del entrenamiento de hoy.'}</p>
     <div class="sheet-btns">${e.added==='always'?'<button type="button" class="btn primary" data-plan>Quitar de mi rutina</button><button type="button" class="btn ghost" data-today>Solo de hoy</button>':'<button type="button" class="btn primary" data-today>Quitar</button>'}<button type="button" class="btn ghost" data-no>Cancelar</button></div>`,
   sh=>{ const a=sh.querySelector('[data-plan]'); if(a) a.onclick=()=>doRm(true); sh.querySelector('[data-today]').onclick=()=>doRm(false); sh.querySelector('[data-no]').onclick=closeSheet; });
+}
+
+/* ================= Añadir o quitar series ================= */
+function changeSets(i, delta){
+  const arr=training.sets[i];
+  if(delta>0){
+    if(arr.length>=10){ toast('Máximo 10 series por ejercicio'); return; }
+    arr.push({kg:'',reps:'',done:false});
+  } else {
+    if(arr.length<=1) return;
+    if(arr[arr.length-1].done){ toast('Desmarca la última serie para poder quitarla'); return; }
+    arr.pop();
+    training.pr=(training.pr||[]).filter(k=>k!==`${i}-${arr.length}`);
+  }
+  const y=$('tList').scrollTop;
+  saveTraining(); renderTrainList(); updTrain(); $('tList').scrollTop=y;
+  if(delta>0){ const inp=document.getElementById(`kg-${i}-${arr.length-1}`); if(inp){ const row=inp.closest('.set'); row.classList.add('new'); } }
 }
 
 /* ================= Hojas inferiores ================= */

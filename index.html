@@ -525,6 +525,15 @@ body{background:var(--glow),var(--bg);background-color:var(--bg)}
 #addOpts{display:flex;flex-direction:column;gap:10px}
 #addOpts[hidden]{display:none}
 .rec{font-size:.68rem;font-weight:700;color:var(--on-primary);background:var(--primary);border-radius:999px;padding:2px 8px;margin-left:6px;vertical-align:middle}
+
+/* Añadir o quitar series */
+.set-ctrl{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:2px}
+.set-btn{border:1.5px dashed var(--line);background:transparent;color:var(--ink);border-radius:10px;min-height:40px;padding:0 14px;font-weight:600;font-size:.88rem;cursor:pointer}
+.set-btn:not(.rm){border-color:color-mix(in oklch,var(--primary) 55%,var(--line));color:var(--primary)}
+.set-btn.rm{color:var(--muted)}
+.set-diff{margin-left:auto;font-family:var(--mono);font-size:.72rem;color:var(--muted)}
+@media (prefers-reduced-motion:no-preference){ .set.new{animation:setin .3s ease-out} }
+@keyframes setin{from{opacity:0;transform:translateY(-4px)}}
 </style>
 </head>
 <body>

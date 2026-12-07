@@ -1297,6 +1297,14 @@ $('main').addEventListener('click', e=>{
   else if(act==='wipe') sheetConfirm('Borrar todos los datos','Se borrarán tu perfil, kg, repeticiones e historial de este móvil. No se puede deshacer.','Borrar todo',()=>{ ['ppl-profile','ppl-last','ppl-hist','ppl-training','ppl-log','ppl-seenblock','ppl-exset'].forEach(k=>{ try{localStorage.removeItem(k);}catch(_){} }); P=null; LAST={}; EXSET={}; HIST=[]; training=null; seenBlock=0; openOnboarding(false); });
 });
 
+/* iPhone: al cerrar el teclado, iOS deja la pantalla desplazada y las barras fijas se ven subidas. La devolvemos a su sitio. */
+const IS_IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1);
+if(IS_IOS){
+  const fixScroll=()=>setTimeout(()=>{ if(!document.activeElement || !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) window.scrollTo(0,0); },80);
+  document.addEventListener('focusout', fixScroll);
+  if(window.visualViewport) visualViewport.addEventListener('resize', fixScroll);
+}
+
 /* ================= Arranque ================= */
 if(P && !P.wlog){ P.wlog=[{t:P.start, w:P.weight, waist:P.waist||null}]; store.set('ppl-profile',P); }
 if(!P) openOnboarding(false);

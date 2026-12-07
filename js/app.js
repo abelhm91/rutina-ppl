@@ -107,9 +107,9 @@ function splitFor(p){
   if(d===5) return [["push",0],["pull",0],["legs",0],["upper",1],["lower",1]];
   return [["push",0],["pull",0],["legs",0],["push",1],["pull",1],["legs",1]];
 }
-function allowed(pattern){
+function allowed(pattern, withExtra=false){
   const inj = P.inj || [];
-  return LIB.filter(e => e.p===pattern && e.eq.includes(P.eq) && !inj.some(x => e.av.includes(x)));
+  return LIB.filter(e => e.p===pattern && (withExtra || !e.x) && e.eq.includes(P.eq) && !inj.some(x => e.av.includes(x)));
 }
 function scheme(e, isMain, block){
   const odd = block % 2 === 1, G = P.goal;
@@ -214,7 +214,7 @@ function buildPlan(){
       let e = opts[rot % opts.length];
       if(weekIds.has(e.id)){ for(let k=1;k<opts.length;k++){ const alt=opts[(rot+k)%opts.length]; if(!weekIds.has(alt.id)){ e=alt; break; } } }
       const sw = (P.swaps||{})[`${type}${off}:${si}`];
-      if(sw && sw.block===wi.block){ const alt=opts.find(x=>x.id===sw.id); if(alt) e=alt; }
+      if(sw && sw.block===wi.block){ const alt=allowed(pat,true).find(x=>x.id===sw.id && !used.has(x.id)); if(alt) e=alt; }
       used.add(e.id); weekIds.add(e.id);
       ex.push(dose(e, si, wi));
     }
@@ -703,7 +703,7 @@ let swapPick = null;
 function swapOptions(i){
   const s=training.sess, cur=s.ex[i];
   const inSession=new Set(s.ex.map(x=>x.id));
-  return allowed(cur.p).filter(x=>!inSession.has(x.id));
+  return allowed(cur.p, true).filter(x=>!inSession.has(x.id));
 }
 function swapSheet(i){
   const cur=training.sess.ex[i], opts=swapOptions(i), done=training.sets[i].filter(x=>x.done).length;
@@ -1085,7 +1085,14 @@ function deleteHist(){
 /* ================= Peso sugerido y récords ================= */
 const kgStr = v => { const r=Math.round(v*100)/100; return String(r).replace('.',','); };
 function repRange(e){ const m=String(e.r).match(/(\d+)(?:\D+(\d+))?/); const lo=m?+m[1]:8, hi=m&&m[2]?+m[2]:lo; return [lo,hi]; }
-function equipType(x){ const n=x.n.toLowerCase(); return /barra|landmine|peso muerto convencional|hip thrust/.test(n)?'Barra':/mancuerna|goblet|martillo|búlgara|zancadas|subidas al banco|pájaros|patada de tríceps/.test(n)?'Mancuernas':/polea|cruce|face pull|pallof|jalón/.test(n)?'Polea':/máquina|prensa|contractora|hack|curl femoral|extensión de cuádriceps|abducción|hiperextensiones/.test(n)?'Máquina':'Peso corporal'; }
+function equipType(x){ const n=x.n.toLowerCase();
+  if(/multipower|máquina|péndulo|convergente|prensa|contractora|hack|remo en t\b|asistidas/.test(n)) return 'Máquina';
+  if(/polea|cruce|face pull|pallof|jalón|leñador/.test(n)) return 'Polea';
+  if(/mancuerna|goblet|martillo|búlgara|zancada|subidas al banco|pájaros|patada de tríceps|concentrado|araña|arnold/.test(n)) return 'Mancuernas';
+  if(/barra|landmine|peso muerto|hip thrust|buenos días|sentadilla frontal/.test(n)) return 'Barra';
+  if(/curl femoral|extensión de cuádriceps|abducción|aducción|hiperextensiones/.test(n)) return 'Máquina';
+  if(/banda/.test(n)) return 'Banda';
+  return 'Peso corporal'; }
 function defaultInc(e){
   const t=equipType(e);
   if(t==='Mancuernas') return 2;
